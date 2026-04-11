@@ -76,7 +76,17 @@ public class SimpleRouteVisualizer : MonoBehaviour
 
         var directions = MapboxAccess.Instance.Directions;
 
-        Vector2d start = new Vector2d(53.8003, -1.5497);
+        // Use live GPS if available on device, otherwise fall back to hardcoded Leeds coords
+        double startLat = 53.8003, startLon = -1.5497;
+        var gps = LiveGPSTracker.Instance;
+        if (gps != null && gps.IsReady)
+        {
+            startLat = gps.CurrentLatitude;
+            startLon = gps.CurrentLongitude;
+            Debug.Log($"[SimpleRouteVisualizer] Using live GPS start: {startLat:F6}, {startLon:F6}");
+        }
+
+        Vector2d start = new Vector2d(startLat, startLon);
         Vector2d end   = new Vector2d(53.7940, -1.5470);
 
         var resource = new DirectionResource(
@@ -147,6 +157,16 @@ public class SimpleRouteVisualizer : MonoBehaviour
     Vector2d startCoords = Vector2d.zero;
     Vector2d endCoords = Vector2d.zero;
 
+    // If start field is empty and live GPS is ready, use device position
+    var gps = LiveGPSTracker.Instance;
+    if (string.IsNullOrEmpty(startLocationName) && gps != null && gps.IsReady)
+    {
+        startCoords = new Vector2d(gps.CurrentLatitude, gps.CurrentLongitude);
+        startDone = true;
+        Debug.Log($"[SimpleRouteVisualizer] Using live GPS as start: {startCoords}");
+    }
+    else
+    {
     // Geocode Start
     // NOTE: Mapbox geocoder Feature.Center is (longitude, latitude) per GeoJSON.
     //       DirectionResource waypoints use (latitude, longitude), so we swap x/y here.
@@ -164,6 +184,7 @@ public class SimpleRouteVisualizer : MonoBehaviour
 
         startDone = true;
     });
+    }
 
     // Geocode End
     geocoder.Geocode(new ForwardGeocodeResource(endLocationName), (ForwardGeocodeResponse endRes) =>
