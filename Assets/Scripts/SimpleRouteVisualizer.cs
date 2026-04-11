@@ -81,7 +81,7 @@ public class SimpleRouteVisualizer : MonoBehaviour
 
         var resource = new DirectionResource(
             new Vector2d[] { start, end },
-            RoutingProfile.Driving
+            RoutingProfile.Walking
         );
 
         resource.Steps = true;
@@ -117,7 +117,7 @@ public class SimpleRouteVisualizer : MonoBehaviour
 
         var resource = new DirectionResource(
             new Vector2d[] { start, end },
-            RoutingProfile.Driving
+            RoutingProfile.Walking
         );
 
         resource.Steps = true;
