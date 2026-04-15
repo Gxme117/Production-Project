@@ -22,6 +22,12 @@ public class GPSSimulator : MonoBehaviour
         //Fallback in case Reset() isn't called (e.g., script added at runtime)
         if (georeference == null)
             georeference = FindFirstObjectByType<CesiumGeoreference>();
+
+#if !UNITY_EDITOR
+        // On device, LiveGPSTracker handles position via CesiumGeoreference.
+        // GPSSimulator is editor-only — disable it so it doesn't interfere.
+        enabled = false;
+#endif
     }
 
     private void Update()

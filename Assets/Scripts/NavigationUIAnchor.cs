@@ -26,6 +26,12 @@ public class NavigationUIAnchor : MonoBehaviour
 
     void Start()
     {
+#if !UNITY_EDITOR
+        // Disable entirely on device — it must be moved to the Canvas GameObject first.
+        // While it remains on XR Origin, SnapToCamera() would corrupt the rig transform.
+        enabled = false;
+        return;
+#endif
         if (cameraTransform == null)
             cameraTransform = Camera.main?.transform;
 
@@ -35,8 +41,9 @@ public class NavigationUIAnchor : MonoBehaviour
     void LateUpdate()
     {
 #if UNITY_EDITOR
-        return;
+        return; // editor drift guard
 #endif
+        return;
         if (cameraTransform == null) return;
 
         float yawDelta = Quaternion.Angle(

@@ -1,98 +1,123 @@
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
+using UnityEngine.XR;
 
 /// <summary>
-/// Maps Quest 2 controller input to navigation actions.
+/// Minimal Quest 2 locomotion.
+/// Attach this script directly to the XR Origin GameObject.
 ///
-/// Controls:
-///   Left thumbstick  — move through the Leeds world
-///   Right A button   — trigger route generation (uses last-entered locations)
-///   Left Menu button — toggle the navigation UI panel
-///
-/// Attach to the same GameObject as SimpleRouteVisualizer.
-/// Assign the XR Origin's root Transform to cameraRig.
+/// Left thumbstick  = move (direction follows where your head looks)
+/// Right A button   = generate route
+/// Left Menu button = toggle navigation UI
 /// </summary>
 public class QuestInputHandler : MonoBehaviour
 {
-    [Header("Input Actions")]
-    [SerializeField] private InputActionReference moveAction;       // Left thumbstick
-    [SerializeField] private InputActionReference navigateAction;   // Right A button
-    [SerializeField] private InputActionReference toggleUIAction;   // Left Menu button
-
     [Header("References")]
     [SerializeField] private SimpleRouteVisualizer routeVisualizer;
     [SerializeField] private Canvas navigationCanvas;
-    [SerializeField] private Transform cameraRig;                   // XR Origin root
 
     [Header("Movement")]
-    [SerializeField] private float moveSpeed = 5f;
+    [SerializeField] private float moveSpeed  = 3f;
+    [SerializeField] private float turnSpeed  = 90f; // degrees per second
 
-    void OnEnable()
+    private Camera      _cam;
+    private InputDevice _leftController;
+    private InputDevice _rightController;
+    private bool        _aPressedLast;
+    private bool        _menuPressedLast;
+
+    void Start()
     {
-        if (navigateAction != null)
-        {
-            navigateAction.action.performed += OnNavigatePressed;
-            navigateAction.action.Enable();
-        }
-        if (toggleUIAction != null)
-        {
-            toggleUIAction.action.performed += OnToggleUI;
-            toggleUIAction.action.Enable();
-        }
-        moveAction?.action.Enable();
+        _cam = Camera.main;
+        RefreshControllers();
+        InputDevices.deviceConnected    += _ => RefreshControllers();
+        InputDevices.deviceDisconnected += _ => RefreshControllers();
     }
 
-    void OnDisable()
+    void OnDestroy()
     {
-        if (navigateAction != null)
-        {
-            navigateAction.action.performed -= OnNavigatePressed;
-            navigateAction.action.Disable();
-        }
-        if (toggleUIAction != null)
-        {
-            toggleUIAction.action.performed -= OnToggleUI;
-            toggleUIAction.action.Disable();
-        }
-        moveAction?.action.Disable();
+        InputDevices.deviceConnected    -= _ => RefreshControllers();
+        InputDevices.deviceDisconnected -= _ => RefreshControllers();
     }
 
+    void RefreshControllers()
+    {
+        var left  = new List<InputDevice>();
+        var right = new List<InputDevice>();
+        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Left  | InputDeviceCharacteristics.Controller, left);
+        InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Right | InputDeviceCharacteristics.Controller, right);
+        if (left.Count  > 0) _leftController  = left[0];
+        if (right.Count > 0) _rightController = right[0];
+    }
+
+#if !UNITY_EDITOR
     void Update()
     {
-#if !UNITY_EDITOR
-        if (moveAction == null || cameraRig == null) return;
-
-        Vector2 stick = moveAction.action.ReadValue<Vector2>();
-        if (stick.sqrMagnitude < 0.01f) return;
-
-        // Move the Cesium world under the player (same pattern as GPSSimulator)
-        var geo = FindFirstObjectByType<CesiumForUnity.CesiumGeoreference>();
-        if (geo == null) return;
-
-        Vector3 flat = cameraRig.forward;
-        flat.y = 0;
-        flat.Normalize();
-        Vector3 right = cameraRig.right;
-        right.y = 0;
-        right.Normalize();
-
-        Vector3 dir = (flat * stick.y + right * stick.x).normalized;
-        geo.transform.position += dir * moveSpeed * Time.deltaTime;
+        HandleMovement();
+        HandleButtons();
+    }
 #endif
+
+    void HandleMovement()
+    {
+        if (_cam == null) return;
+
+        // Left thumbstick — move in the direction the camera is actually facing (including vertical)
+        if (_leftController.isValid &&
+            _leftController.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 moveStick) &&
+            moveStick.sqrMagnitude >= 0.1f)
+        {
+            // Full 3D forward — if you look up and push forward, you move upward
+            Vector3 forward = _cam.transform.forward;
+            Vector3 right   = _cam.transform.right;
+            transform.position += (forward * moveStick.y + right * moveStick.x) * moveSpeed * Time.deltaTime;
+        }
+
+        // Right thumbstick — X turns left/right, Y moves up/down
+        if (_rightController.isValid &&
+            _rightController.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 turnStick))
+        {
+            if (Mathf.Abs(turnStick.x) >= 0.1f)
+            {
+                float newYaw = transform.eulerAngles.y + turnStick.x * turnSpeed * Time.deltaTime;
+                transform.eulerAngles = new Vector3(0f, newYaw, 0f);
+            }
+
+            if (Mathf.Abs(turnStick.y) >= 0.1f)
+                transform.position += Vector3.up * turnStick.y * moveSpeed * Time.deltaTime;
+        }
     }
 
-    void OnNavigatePressed(InputAction.CallbackContext ctx)
+    void HandleButtons()
+    {
+        // Right A — trigger route
+        if (_rightController.isValid &&
+            _rightController.TryGetFeatureValue(CommonUsages.primaryButton, out bool aPressed))
+        {
+            if (aPressed && !_aPressedLast) TriggerRoute();
+            _aPressedLast = aPressed;
+        }
+
+        // Left Menu — toggle UI
+        if (_leftController.isValid &&
+            _leftController.TryGetFeatureValue(CommonUsages.menuButton, out bool menuPressed))
+        {
+            if (menuPressed && !_menuPressedLast) ToggleUI();
+            _menuPressedLast = menuPressed;
+        }
+    }
+
+    void TriggerRoute()
     {
         if (routeVisualizer == null) return;
-
         if (!string.IsNullOrEmpty(routeVisualizer.startLocationName) &&
             !string.IsNullOrEmpty(routeVisualizer.endLocationName))
             routeVisualizer.GenerateRouteFromLocationNames();
         else
-            routeVisualizer.GenerateRouteFromInspector(); // falls back to the hardcoded Leeds demo route
+            routeVisualizer.GenerateRouteFromInspector();
     }
 
-    void OnToggleUI(InputAction.CallbackContext ctx)
+    void ToggleUI()
     {
         if (navigationCanvas != null)
             navigationCanvas.gameObject.SetActive(!navigationCanvas.gameObject.activeSelf);
