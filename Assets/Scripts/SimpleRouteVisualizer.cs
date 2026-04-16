@@ -87,7 +87,7 @@ public class SimpleRouteVisualizer : MonoBehaviour
         }
 
         Vector2d start = new Vector2d(startLat, startLon);
-        Vector2d end   = new Vector2d(53.7940, -1.5470);
+        Vector2d end   = new Vector2d(53.7716, -1.5598); // LS11 7DN, Beeston, Leeds
 
         var resource = new DirectionResource(
             new Vector2d[] { start, end },
